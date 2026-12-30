@@ -1,11 +1,11 @@
 # Use a Python image with uv pre-installed
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+FROM ghcr.io/astral-sh/uv:python3.12-trixie-slim
 
 # Set working directory
 WORKDIR /app
 
 # Install curl for healthcheck while keeping the image slim
-RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get upgrade -y && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
 
 # Enable bytecode compilation
 ENV UV_COMPILE_BYTECODE=1
@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 ENV PATH="/app/.venv/bin:$PATH"
 
 # Run as an unprivileged user (the database is downloaded to /tmp)
-RUN useradd --system --no-create-home --uid 10001 app
+RUN useradd --no-create-home --uid 10001 app
 USER app
 
 # Reset the entrypoint
