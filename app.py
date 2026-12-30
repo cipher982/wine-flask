@@ -3,6 +3,7 @@ import os
 import random
 import sqlite3
 import sys
+from contextlib import asynccontextmanager
 from enum import Enum
 from pathlib import Path
 from typing import TypeAlias
@@ -217,20 +218,22 @@ def _docs_enabled() -> bool:
     return os.getenv("ENABLE_API_DOCS", "").strip().lower() in {"1", "true", "yes"}
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Fetch the wine database and bottle list before serving requests."""
+    download_database_from_minio()
+    load_bottle_list()
+    yield
+
+
 # Initialize FastAPI app
 _docs_on = _docs_enabled()
 app = FastAPI(
+    lifespan=lifespan,
     docs_url="/docs" if _docs_on else None,
     redoc_url="/redoc" if _docs_on else None,
     openapi_url="/openapi.json" if _docs_on else None,
 )
-
-
-# Download database on startup
-@app.on_event("startup")
-def startup_event():
-    download_database_from_minio()
-    load_bottle_list()
 
 
 # Set up static files
@@ -377,9 +380,9 @@ def sitemap_xml():
 def seo_page(request: Request):
     page = SEO_PAGES[request.url.path]
     return templates.TemplateResponse(
+        request,
         "page.html",
         {
-            "request": request,
             "page": page,
             **get_seo_context(
                 request.url.path,
@@ -406,9 +409,9 @@ def main(request: Request):
     LOG.info(f"Returning description for: {wine['name']}")
 
     return templates.TemplateResponse(
+        request,
         "index.html",
         {
-            "request": request,
             "w_name": wine["name"],
             "w_category_2": wine["category_2"],
             "w_origin": wine["origin"],

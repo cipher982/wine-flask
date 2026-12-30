@@ -18,15 +18,19 @@ COPY pyproject.toml uv.lock ./
 
 # Install dependencies using UV
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project
+    uv sync --frozen --no-dev --no-install-project
 
 # Copy project files and install
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen
+    uv sync --frozen --no-dev
 
 # Place executables in the environment at the front of the path
 ENV PATH="/app/.venv/bin:$PATH"
+
+# Run as an unprivileged user (the database is downloaded to /tmp)
+RUN useradd --system --no-create-home --uid 10001 app
+USER app
 
 # Reset the entrypoint
 ENTRYPOINT []
