@@ -10,18 +10,27 @@ www.thiswinedoesnotexist.com
 
 **Application:** FastAPI web server serving AI-generated wine content (performance-oriented framework, not Flask)
 
-**Data Storage:**
-- **Wine Descriptions:** SQLite database (5.3 MB, 9,483 records) stored in MinIO bucket `wine-data/wine_data.db`
-- **Wine Bottle Images:** MinIO bucket `wine-bottles/` (AI-generated labels)
+**Data Storage:** A local data folder (`DATA_DIR`, default `data`) mounted read-only into the container:
+- `wine_data.db`: SQLite database of wine descriptions (5.3 MB, 9,483 records)
+- `bottles/`: AI-generated bottle label images
+
+The app opens the SQLite database read-only in place and serves bottle images from `/bottles/<name>`.
 
 **Deployment:**
-- Hosted on clifford VPS via Coolify
-- Database downloads from MinIO on container startup
-- Single container architecture (no separate database service)
+- Single container with the data folder mounted read-only
+- No separate database service or object store
 
 **Development:**
+Place `wine_data.db` and the bottle images under `data/`, create a `.env` from `.env.example`, then run:
+
 ```bash
 docker compose -f docker-compose.local.yml up
+```
+
+To build the SQLite database from a `wine_data.csv` export:
+
+```bash
+uv run python scripts/csv_to_sqlite.py
 ```
 
 ### Sample Page
@@ -30,4 +39,4 @@ docker compose -f docker-compose.local.yml up
 
 ### Historical Notes
 
-The `notebooks/` directory contains legacy migration scripts from the original Firestore → PostgreSQL → SQLite migration path. These are preserved for reference but are no longer used in production.
+The `notebooks/` directory contains legacy migration scripts from the original Firestore -> PostgreSQL -> SQLite migration path. These are preserved for reference but are no longer used in production.

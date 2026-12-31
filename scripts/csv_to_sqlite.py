@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Convert wine_data.csv to wine_data.db SQLite database.
+Convert wine_data.csv to data/wine_data.db SQLite database.
 Optimized for read-only access with proper indexes.
 """
 
@@ -13,8 +13,10 @@ from pathlib import Path
 def create_sqlite_db(csv_path: str, db_path: str):
     """Convert CSV to SQLite database with optimizations."""
 
-    # Remove existing database if it exists
     db_file = Path(db_path)
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+
+    # Remove existing database if it exists
     if db_file.exists():
         print(f"Removing existing database: {db_path}")
         db_file.unlink()
@@ -93,7 +95,7 @@ if __name__ == "__main__":
     project_dir = script_dir.parent
 
     csv_path = project_dir / "wine_data.csv"
-    db_path = project_dir / "wine_data.db"
+    db_path = project_dir / "data" / "wine_data.db"
 
     if not csv_path.exists():
         print(f"❌ Error: CSV file not found at {csv_path}")

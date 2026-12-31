@@ -3,6 +3,8 @@ services:
     build: .
     env_file:
       - .env
+    volumes:
+      - ./data:/app/data:ro
     ports:
       - "8000:8000"
     healthcheck:

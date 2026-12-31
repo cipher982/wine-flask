@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Place executables in the environment at the front of the path
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Run as an unprivileged user (the database is downloaded to /tmp)
+# Run as an unprivileged user
 RUN useradd --no-create-home --uid 10001 app
 USER app
 

@@ -16,6 +16,7 @@ __pycache__
 *.py[cod]
 firestore_export/
 notebooks/
+data/
 tests/
 test_*.py
 Dockerfile*

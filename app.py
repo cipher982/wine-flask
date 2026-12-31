@@ -18,14 +18,14 @@ from fastapi.responses import HTMLResponse
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from minio import Minio
 from pydantic import BaseModel
 
 load_dotenv()
 
 # Set constants
-MINIO_BUCKET = "wine-bottles"
-IMAGE_DIR = f"https://{os.environ.get('MINIO_ENDPOINT')}/{MINIO_BUCKET}/"
+DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
+DB_PATH = DATA_DIR / "wine_data.db"
+BOTTLES_DIR = DATA_DIR / "bottles"
 SITE_URL = os.environ.get("SITE_URL", "https://thiswinedoesnotexist.com").rstrip("/")
 DEFAULT_TITLE = "This Wine Does Not Exist - AI Wine Generator"
 DEFAULT_DESCRIPTION = (
@@ -89,7 +89,7 @@ SEO_PAGES: dict[str, SEOPage] = {
         ),
         "items": [
             "Generated bottle labels grouped by wine category",
-            "Direct HTTPS image URLs for fast loading",
+            "Bottle labels served directly by the app",
             "Fixed dimensions for stable page layout",
             "Random pairing with generated names and tasting notes",
         ],
@@ -125,13 +125,14 @@ SEO_PAGES: dict[str, SEOPage] = {
         "body": (
             "The original work used a character-level TensorFlow model for names, GPT-2-style PyTorch training for "
             "descriptions, and StyleGAN-era image generation for labels. The current site is a lightweight FastAPI "
-            "app that serves the generated content from SQLite and MinIO so the old experiment remains online."
+            "app that serves the generated content from SQLite and a mounted bottle image folder so the old experiment "
+            "remains online."
         ),
         "items": [
             "Original model work: github.com/cipher982/this-wine-does-not-exist",
             "Production app: github.com/cipher982/wine-flask",
             "Generated descriptions are stored in SQLite",
-            "Generated bottle labels are stored in MinIO",
+            "Generated bottle labels are stored in the data folder",
         ],
     },
 }
@@ -166,10 +167,7 @@ class WineCategory(Enum):
 
 
 class Settings(BaseModel):
-    minio_endpoint: str
-    minio_access_key: str
-    minio_secret_key: str
-    # Analytics - Umami self-hosted on clifford
+    # Analytics - Umami
     umami_website_id: str = ""
     umami_script_src: str = ""
     umami_domains: str = ""
@@ -181,9 +179,6 @@ class Settings(BaseModel):
 
 
 settings = Settings(
-    minio_endpoint=os.environ["MINIO_ENDPOINT"],
-    minio_access_key=os.environ["MINIO_ACCESS_KEY"],
-    minio_secret_key=os.environ["MINIO_SECRET_KEY"],
     umami_website_id=os.environ.get("UMAMI_WEBSITE_ID", ""),
     umami_script_src=os.environ.get("UMAMI_SCRIPT_SRC", ""),
     umami_domains=os.environ.get("UMAMI_DOMAINS", ""),
@@ -194,34 +189,21 @@ settings = Settings(
 logging.basicConfig(stream=sys.stdout, level=logging.INFO)
 LOG = logging.getLogger(__name__)
 
-# Database path
-DB_PATH = Path("/tmp/wine_data.db")
-
-
-def download_database_from_minio():
-    """Download SQLite database from MinIO at startup."""
-    if DB_PATH.exists():
-        LOG.info(f"Database already exists at {DB_PATH}")
-        return
-
-    LOG.info("Downloading wine database from MinIO...")
-    try:
-        client = get_minio_client()
-        client.fget_object("wine-data", "wine_data.db", str(DB_PATH))
-        LOG.info(f"✅ Database downloaded successfully to {DB_PATH}")
-    except Exception as e:
-        LOG.error(f"❌ Failed to download database from MinIO: {e}")
-        raise
-
 
 def _docs_enabled() -> bool:
     return os.getenv("ENABLE_API_DOCS", "").strip().lower() in {"1", "true", "yes"}
 
 
+def check_data() -> None:
+    for path in (DB_PATH, BOTTLES_DIR):
+        if not path.exists():
+            raise RuntimeError(f"{path} is missing: point DATA_DIR at the folder with wine_data.db and bottles/")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Fetch the wine database and bottle list before serving requests."""
-    download_database_from_minio()
+    """Check the data folder and load the bottle list before serving requests."""
+    check_data()
     load_bottle_list()
     yield
 
@@ -236,27 +218,23 @@ app = FastAPI(
 )
 
 
+class ImmutableFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 # Set up static files
 app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/bottles", ImmutableFiles(directory=BOTTLES_DIR, check_dir=False), name="bottles")
 
 # Set up Jinja2 templates
 templates = Jinja2Templates(directory="templates")
 
 
-def get_minio_client():
-    return Minio(
-        settings.minio_endpoint,
-        access_key=settings.minio_access_key,
-        secret_key=settings.minio_secret_key,
-        secure=True,
-    )
-
-
 def get_umami_context() -> dict:
-    """Return all Umami analytics context variables for templates.
-
-    Follows the organizational standard from ~/git/me/mytech/operations/umami.md
-    """
+    """Return all Umami analytics context variables for templates."""
     return {
         "umami_enabled": settings.umami_enabled,
         "umami_script_url": settings.umami_script_src,
@@ -281,7 +259,7 @@ def get_seo_context(
 
 
 def get_db_connection():
-    """Get SQLite database connection."""
+    """Get read-only SQLite database connection."""
     try:
         conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, check_same_thread=False)
         conn.row_factory = sqlite3.Row  # Return rows as dict-like objects
@@ -294,10 +272,7 @@ def get_db_connection():
 
 
 def get_bottle_list() -> list[BottleInfo]:
-    objects = get_minio_client().list_objects(MINIO_BUCKET, recursive=True)
-    return [
-        (int(obj.object_name.split("cat_")[1].split("_")[0]), obj.object_name) for obj in objects if obj.object_name
-    ]
+    return [(int(path.name.split("cat_")[1].split("_")[0]), path.name) for path in sorted(BOTTLES_DIR.glob("*.png"))]
 
 
 def load_bottle_list() -> None:
@@ -306,9 +281,7 @@ def load_bottle_list() -> None:
     LOG.info(f"Loaded {len(BOTTLE_LIST)} wine bottle labels")
 
 
-def sample_label_from_minio() -> BottleInfo:
-    if not BOTTLE_LIST:
-        load_bottle_list()
+def sample_label() -> BottleInfo:
     return random.choice(BOTTLE_LIST)
 
 
@@ -400,9 +373,8 @@ def main(request: Request):
     LOG.info("Starting request")
 
     # Sample a random wine label
-    label_cat_2, label_path = sample_label_from_minio()
-    # Use direct MinIO URL instead of proxy endpoint
-    image_path: str = f"{IMAGE_DIR}{label_path}"
+    label_cat_2, label_name = sample_label()
+    image_path = f"/bottles/{label_name}"
     LOG.info(f"Selected image path: {image_path}")
 
     wine: WineRecord = sample_from_sqlite(label_cat_2)
@@ -440,7 +412,7 @@ async def health_check():
         if conn is not None:
             conn.close()
 
-    # Verify bottle labels are loaded in memory instead of listing all S3 buckets
+    # Bottle labels are loaded from the data folder at startup
     if len(BOTTLE_LIST) > 0:
         health_status["bottles"] = "healthy"
     else:
